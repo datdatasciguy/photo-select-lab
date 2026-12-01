@@ -4,7 +4,6 @@ import hashlib
 import json
 import re
 from collections import defaultdict
-from html import escape
 from pathlib import Path
 from random import Random
 
@@ -46,11 +45,11 @@ def render_page(pairs, orientation_seed=None):
         sides = []
         for role in ("left", "right"):
             row = pair[role]
-            name = escape(row["file"])
             digest = row["sha256"]
-            sides.append(f'<figure><img src="thumbnails/{digest}.jpg" alt="{name}">'
-                         f'<figcaption>{name}</figcaption></figure>')
-        cards.append(f'<article class="pair" data-id="{pair["id"]}" '
+            label = role.capitalize()
+            sides.append(f'<figure><img src="thumbnails/{digest}.jpg" alt="{label} candidate">'
+                         f'<figcaption>{label} image</figcaption></figure>')
+        cards.append(f'<article class="pair" hidden data-id="{pair["id"]}" '
                      f'data-left="{pair["left"]["sha256"]}" data-right="{pair["right"]["sha256"]}" '
                      f'data-group="{pair["group"]}"><h2>Group {pair["group"]}</h2>'
                      f'<div class="images">{"".join(sides)}</div><div class="choices" role="group" '
@@ -74,13 +73,25 @@ button[aria-pressed=true]{background:#195e70;color:white}.load input{display:non
 @media(max-width:650px){.images{grid-template-columns:1fr}img{height:230px}}
 </style><h1>Photo pair review</h1>
 <p>Pick the image you prefer in each pair, or choose Tie or Unsure. The pairs come from the same report group. """ + intro + """ These are direct choices, separate from Keep/Reject labels. Files stay on your computer.</p>
+<p>Filenames are hidden so they cannot influence the choice. Use 1 for Left, 2 for Right, 3 for Tie, or 4 for Unsure. Use the arrow keys to revisit a pair.</p>
 <div class="toolbar"><button id="save" type="button">Save votes JSON</button>
 <label class="load">Load votes JSON<input id="load" type="file" accept=".json,application/json"></label>
-<span id="status" role="status" aria-live="polite">No votes yet</span></div>
+<button id="previous" type="button">Previous</button><button id="next" type="button">Next</button>
+<span id="position" aria-live="polite"></span><span id="status" role="status" aria-live="polite">No votes yet</span></div>
 """ + "".join(cards) + "<script>\nconst orientationSeed = " + json.dumps(orientation_seed) + ";\n" + """
 const cards = [...document.querySelectorAll('.pair')];
 const status = document.querySelector('#status');
+const position = document.querySelector('#position');
 const choices = new Set(['left', 'right', 'tie', 'unsure']);
+let currentIndex = 0;
+function showCard(index) {
+  currentIndex = Math.max(0, Math.min(index, cards.length - 1));
+  cards.forEach((card, offset) => { card.hidden = offset !== currentIndex; });
+  document.querySelector('#previous').disabled = currentIndex === 0;
+  document.querySelector('#next').disabled = currentIndex === cards.length - 1;
+  position.textContent = `Pair ${currentIndex + 1} of ${cards.length}`;
+  cards[currentIndex].querySelector('.choices button').focus();
+}
 function setChoice(card, choice, reviewedAt) {
   card.dataset.choice = choice;
   card.dataset.reviewedAt = reviewedAt;
@@ -91,7 +102,22 @@ function setChoice(card, choice, reviewedAt) {
 }
 document.addEventListener('click', event => {
   const button = event.target.closest('.choices button');
-  if (button) setChoice(button.closest('.pair'), button.dataset.choice, new Date().toISOString());
+  if (button) {
+    setChoice(button.closest('.pair'), button.dataset.choice, new Date().toISOString());
+    if (currentIndex < cards.length - 1) showCard(currentIndex + 1);
+  }
+});
+document.querySelector('#previous').addEventListener('click', () => showCard(currentIndex - 1));
+document.querySelector('#next').addEventListener('click', () => showCard(currentIndex + 1));
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey ||
+      (event.target instanceof Element && event.target.closest('.toolbar'))) return;
+  const choice = {1: 'left', 2: 'right', 3: 'tie', 4: 'unsure'}[event.key];
+  if (choice) {
+    setChoice(cards[currentIndex], choice, new Date().toISOString());
+    if (currentIndex < cards.length - 1) showCard(currentIndex + 1);
+  } else if (event.key === 'ArrowLeft') showCard(currentIndex - 1);
+  else if (event.key === 'ArrowRight') showCard(currentIndex + 1);
 });
 document.querySelector('#save').addEventListener('click', () => {
   const rows = cards.map(card => ({id: card.dataset.id, group: Number(card.dataset.group),
@@ -125,10 +151,13 @@ document.querySelector('#load').addEventListener('change', async event => {
     }
     if (seen.size !== cards.length) throw new Error('Votes do not cover this report');
     for (const row of payload.rows) setChoice(current.get(row.id), row.choice, row.reviewed_at);
+    const firstBlank = cards.findIndex(card => !card.dataset.choice);
+    showCard(firstBlank < 0 ? cards.length - 1 : firstBlank);
     status.textContent += ' (loaded)';
   } catch (error) { status.textContent = error.message; }
   event.target.value = '';
 });
+showCard(0);
 </script></html>"""
 
 def main():

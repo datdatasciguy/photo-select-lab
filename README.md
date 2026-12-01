@@ -113,12 +113,14 @@ python pair_review.py outputs/demo
 ```
 
 Open `outputs/demo/pair-review.html`. It puts the group's current top-ranked
-image beside up to four distinct alternatives, with Left, Right, Tie and
-Unsure choices. Save the versioned votes JSON before closing; loading it back
-checks every pair ID, group and image digest. This page collects direct
-choices separately from the Keep/Reject labels above. It does not retrain the
-ranker automatically. Thumbnails and vote files can reveal private photos or
-filenames, so keep the report and votes local.
+image beside up to four distinct alternatives, one pair at a time. Filenames
+are hidden on the page; choose Left, Right, Tie or Unsure with the buttons or
+keys 1-4, and use Previous/Next or arrow keys to revisit a pair. Save the
+versioned votes JSON before closing. Loading it checks every pair ID, group and
+image digest, then resumes at the first unanswered pair. The votes still map
+to the original files through the local report, but this page does not retrain
+the ranker automatically. Thumbnails and vote files can reveal private photos,
+so keep the report and votes local.
 
 For a repeatable review with randomized pair order and left/right placement,
 run `python pair_review.py outputs/demo --orientation-seed 42`. Open
