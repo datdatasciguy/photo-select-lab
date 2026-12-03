@@ -58,7 +58,6 @@ def benchmark(folder, count, repeats):
     }
 
 def main():
-    # Arguments
     parser = argparse.ArgumentParser(description="Time photo scanning and grouping on generated images.")
     parser.add_argument("--sizes", nargs="+", type=int, default=[40, 80, 160, 320])
     parser.add_argument("--repeats", type=int, default=3)

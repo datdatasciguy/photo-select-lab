@@ -1,8 +1,8 @@
 # Photo Select Lab
 
-A small tool for sorting through a folder of similar photos. It groups likely
-duplicates and makes a contact sheet so you can compare them without opening
-everything separately.
+Sort a folder of similar photos into review groups and compare them on a
+contact sheet. Save your choices locally, try a small preference ranker, or
+open the video studio to inspect a clip and its edited result.
 
 ![A few generated demo images](examples/preview.jpg)
 
@@ -210,8 +210,8 @@ moving the viewer. It puts the result beside the original when both cover the
 range; click a row or its time button to jump both viewers to that moment.
 You can inspect the sheet and save a PNG locally. The PNG contains sampled
 video frames, so keep it private if you used private clips.
-The white-on-transparent PNG exports at the source resolution without video
-pixels. Save draft JSON to keep the selected range, mask circles, current
+The mask PNG exports at the source resolution, white on transparent, without
+video pixels. Save draft JSON to keep the selected range, mask circles, current
 position, wipe setting, and RGB threshold. If you saved a result comparison,
 load both clips again before opening the draft. Older range-and-mask drafts
 still open. The file contains settings only; matching resolution and duration

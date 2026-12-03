@@ -32,7 +32,6 @@ def create_demo(output):
     Image.new("RGB", (640, 420), "#2965d1").save(output / "blue.png")
 
 def main():
-    # Arguments
     parser = argparse.ArgumentParser(description="Create original procedural diagnostic images.")
     parser.add_argument("output", type=Path)
     create_demo(parser.parse_args().output)

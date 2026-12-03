@@ -45,7 +45,6 @@ def run(folder, output, max_hash_distance=8, max_pixel_rmse=0.08,
     return settings
 
 def main():
-    # Arguments
     parser = argparse.ArgumentParser(description="Group similar photos for local review.")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--output", type=Path, required=True)
