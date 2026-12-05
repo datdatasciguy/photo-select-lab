@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from random import Random
 
-def make_pairs(report, max_opponents, orientation_seed=None):
+def make_pairs(report, max_opponents, orientation_seed=None, pairing="leader"):
     with (report / "manifest.csv").open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     groups = defaultdict(list)
@@ -24,11 +24,16 @@ def make_pairs(report, max_opponents, orientation_seed=None):
         for row in sorted(members, key=lambda item: int(item["rank"])):
             unique.setdefault(row["sha256"], row)
         candidates = list(unique.values())
-        for other in candidates[1:max_opponents + 1]:
-            left = candidates[0]
-            key = f"{group}:{left['sha256']}:{other['sha256']}"
-            pairs.append({"id": hashlib.sha256(key.encode()).hexdigest()[:20],
-                          "group": group, "left": left, "right": other})
+        candidates = candidates[:max_opponents + 1]
+        if pairing not in {"leader", "all"}:
+            raise ValueError("Pairing must be leader or all")
+        for index, left in enumerate(candidates[:-1]):
+            if pairing == "leader" and index > 0:
+                break
+            for other in candidates[index + 1:]:
+                key = f"{group}:{left['sha256']}:{other['sha256']}"
+                pairs.append({"id": hashlib.sha256(key.encode()).hexdigest()[:20],
+                              "group": group, "left": left, "right": other})
     if not pairs:
         raise ValueError("No groups have two distinct images to compare")
     if orientation_seed is not None:
@@ -39,7 +44,7 @@ def make_pairs(report, max_opponents, orientation_seed=None):
         rng.shuffle(pairs)
     return pairs
 
-def render_page(pairs, orientation_seed=None):
+def render_page(pairs, orientation_seed=None, pairing="leader"):
     cards = []
     for pair in pairs:
         sides = []
@@ -56,9 +61,10 @@ def render_page(pairs, orientation_seed=None):
                      f'aria-label="Choose preferred image"><button data-choice="left">Left</button>'
                      f'<button data-choice="right">Right</button><button data-choice="tie">Tie</button>'
                      f'<button data-choice="unsure">Unsure</button></div></article>')
-    intro = ("Pair order and left/right placement are shuffled with a saved seed. "
-             "The first image is not always the baseline leader." if orientation_seed is not None else
-             "The first image is the existing review order's leader.")
+    intro = ("Pair order and left/right placement are shuffled with a saved seed." if
+             orientation_seed is not None else "Pair order follows the report ranking.")
+    if pairing == "all":
+        intro = "Each selected image is compared with every other selected image in its group. " + intro
     return """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Photo pair review</title><style>
@@ -78,7 +84,7 @@ button[aria-pressed=true]{background:#195e70;color:white}.load input{display:non
 <label class="load">Load votes JSON<input id="load" type="file" accept=".json,application/json"></label>
 <button id="previous" type="button">Previous</button><button id="next" type="button">Next</button>
 <span id="position" aria-live="polite"></span><span id="status" role="status" aria-live="polite">No votes yet</span></div>
-""" + "".join(cards) + "<script>\nconst orientationSeed = " + json.dumps(orientation_seed) + ";\n" + """
+""" + "".join(cards) + "<script>\nconst orientationSeed = " + json.dumps(orientation_seed) + ";\nconst pairing = " + json.dumps(pairing) + ";\n" + """
 const cards = [...document.querySelectorAll('.pair')];
 const status = document.querySelector('#status');
 const position = document.querySelector('#position');
@@ -124,6 +130,7 @@ document.querySelector('#save').addEventListener('click', () => {
     left_sha256: card.dataset.left, right_sha256: card.dataset.right,
     choice: card.dataset.choice || '', reviewed_at: card.dataset.reviewedAt || ''}));
   const payload = {schema_version: 1, method: 'direct_pair_choice', orientation_seed: orientationSeed,
+    pairing,
     exported_at: new Date().toISOString(), rows};
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2) + '\\n'],
     {type: 'application/json'}));
@@ -138,6 +145,7 @@ document.querySelector('#load').addEventListener('change', async event => {
     const payload = JSON.parse(await file.text());
     if (payload.schema_version !== 1 || payload.method !== 'direct_pair_choice' ||
         (payload.orientation_seed ?? null) !== orientationSeed ||
+        (payload.pairing ?? 'leader') !== pairing ||
         !Array.isArray(payload.rows)) throw new Error('Unsupported votes file');
     const current = new Map(cards.map(card => [card.dataset.id, card]));
     const seen = new Set();
@@ -165,11 +173,18 @@ def main():
     parser.add_argument("report", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--max-opponents", type=int, default=4)
+    parser.add_argument("--pairing", choices=("leader", "all"), default="leader",
+                        help="Compare the leader with others, or all selected images with each other")
     parser.add_argument("--orientation-seed", type=int,
                         help="Shuffle pair order and left/right placement repeatably")
     args = parser.parse_args()
     report = args.report.resolve()
-    default_name = "pair-review-shuffled.html" if args.orientation_seed is not None else "pair-review.html"
+    default_name = "pair-review"
+    if args.pairing == "all":
+        default_name += "-all"
+    if args.orientation_seed is not None:
+        default_name += "-shuffled"
+    default_name += ".html"
     output = (args.output or report / default_name).resolve()
     repo = Path(__file__).resolve().parent
     if not 1 <= args.max_opponents <= 20:
@@ -184,8 +199,8 @@ def main():
     if output.exists():
         parser.error("Choose a new output name to preserve the earlier review page")
     try:
-        pairs = make_pairs(report, args.max_opponents, args.orientation_seed)
-        output.write_text(render_page(pairs, args.orientation_seed), encoding="utf-8")
+        pairs = make_pairs(report, args.max_opponents, args.orientation_seed, args.pairing)
+        output.write_text(render_page(pairs, args.orientation_seed, args.pairing), encoding="utf-8")
     except (OSError, ValueError, KeyError) as error:
         parser.exit(2, f"{error}\n")
     print(f"{len(pairs)} comparisons: {output}")

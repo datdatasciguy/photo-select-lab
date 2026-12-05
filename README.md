@@ -128,6 +128,14 @@ run `python pair_review.py outputs/demo --orientation-seed 42`. Open
 `prepare_direct_pairs.py` reconstructs each displayed side before converting
 Left or Right into a preference. Older unshuffled vote files still work.
 
+For more direct comparisons within a group, add `--pairing all` and open the
+new `pair-review-all.html` page. With the
+default four opponents, that compares the top five distinct images in every
+combination (ten pairs per group), rather than only comparing each with the
+current leader. The votes file records the pairing method so the converter can
+rebuild the same pairs. Use the same `--max-opponents` value when preparing the
+votes; the default is four in both commands.
+
 When you have saved direct votes, turn them into ranker input with the same
 shoot IDs and whole-shoot split used above:
 
