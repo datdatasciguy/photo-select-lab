@@ -145,7 +145,10 @@ python preference_features.py outputs/demo-direct-pairs.json --report demo outpu
 ```
 
 Only Left and Right votes become preference pairs. Ties, Unsure and blank
-choices stay counted but are not forced into a winner. The converter verifies
+choices stay counted but are not forced into a winner. The converter also
+counts three-image preference cycles (A over B, B over C, C over A) within
+each shoot and group. Check those decisions before fitting a ranker; a cycle
+is a review cue, not proof that any single vote is wrong. It verifies
 every pair against the report and rejects identical images crossing training
 and validation shoots. If you used `--max-opponents` when making the page,
 pass the same value when preparing votes. Direct votes remain distinct from
