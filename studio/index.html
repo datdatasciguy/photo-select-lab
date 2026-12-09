@@ -57,6 +57,9 @@
           <canvas id="compare-canvas" aria-label="Original and result frames in a wipe comparison"></canvas>
           <label for="compare-wipe">Show result <span id="compare-percent">50%</span></label>
           <input id="compare-wipe" type="range" min="0" max="100" value="50" aria-label="Amount of result shown">
+          <label for="result-offset">Result time offset (seconds)</label>
+          <input id="result-offset" type="number" min="-60" max="60" step="0.01" value="0" disabled>
+          <p>Add this offset to the original time to find the matching result frame. Use a negative value if the result starts later in the original.</p>
           <p id="compare-note">The result appears to the left of the line.</p>
         </section>
 

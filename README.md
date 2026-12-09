@@ -216,6 +216,11 @@ click to draft a circular mask. Use Edit to move a circle or delete one mark.
 With both clips loaded, the wipe view shows the result to the left of its line
 and the original to the right. Drag the slider to inspect a change at the
 current time; mismatched clip sizes are fitted into the same view and called out.
+If the result starts at a different point, set **Result time offset** in seconds.
+The viewer maps original time plus that offset to the result, including during
+playback, contact-sheet sampling, and masked pixel checks. A negative offset
+matches a result trimmed from the beginning of the original; checks stop when
+the result does not cover the selected moment or range.
 **Build contact sheet** samples six moments from the selected range without
 moving the viewer. It puts the result beside the original when both cover the
 range; click a row or its time button to jump both viewers to that moment.
@@ -223,7 +228,8 @@ You can inspect the sheet and save a PNG locally. The PNG contains sampled
 video frames, so keep it private if you used private clips.
 The mask PNG exports at the source resolution, white on transparent, without
 video pixels. Save draft JSON to keep the selected range, mask circles, current
-position, wipe setting, and RGB threshold. If you saved a result comparison,
+position, result offset, wipe setting, and RGB threshold. If you saved a result
+comparison,
 load both clips again before opening the draft. Older range-and-mask drafts
 still open. The file contains settings only; matching resolution and duration
 helps catch mixups but cannot identify

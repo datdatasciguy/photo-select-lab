@@ -7,8 +7,18 @@ const compareCanvas = $('compare-canvas');
 let compareFrame = null;
 let start = 0;
 let end = 0;
+let resultOffset = 0;
 let sheetBusy = false;
 let sheetTimes = [];
+
+function resultTimeAt(seconds) {
+  return seconds + resultOffset;
+}
+
+function resultCovers(seconds) {
+  const time = resultTimeAt(seconds);
+  return Number.isFinite(result.duration) && time >= 0 && time < result.duration - 0.02;
+}
 
 function timeLabel(seconds) {
   if (!Number.isFinite(seconds)) return '0:00.00';
@@ -72,11 +82,12 @@ function updateComparison() {
   const ready = clips.source && clips.result && source.videoWidth && result.videoWidth &&
     Number.isFinite(source.duration) && Number.isFinite(result.duration);
   $('compare-panel').hidden = !ready;
+  $('result-offset').disabled = !ready;
   if (!ready) return;
   const sameSize = source.videoWidth === result.videoWidth &&
     source.videoHeight === result.videoHeight;
   $('compare-note').textContent = sameSize
-    ? 'Result is left of the line. Frames follow the original time.'
+    ? 'Result is left of the line. Frames use the selected time offset.'
     : 'Clip sizes differ. Both are fitted into the original frame; edges may not line up.';
   scheduleComparison();
 }
@@ -94,7 +105,7 @@ function seekTo(seconds) {
   const position = Math.max(start, Math.min(end, seconds));
   source.currentTime = position;
   if (clips.result && Number.isFinite(result.duration)) {
-    result.currentTime = Math.min(position, result.duration);
+    result.currentTime = Math.max(0, Math.min(resultTimeAt(position), result.duration));
   }
   $('scrubber').value = String(position);
   $('current-time').textContent = timeLabel(position);
@@ -213,7 +224,7 @@ function clearScan() {
 function updateDifferenceAvailability() {
   const hasMask = maskPoints.some((point) => point.kind === 'include');
   const ready = hasMask && clips.source && clips.result &&
-    source.readyState >= 2 && result.readyState >= 2;
+    source.readyState >= 2 && result.readyState >= 2 && resultCovers(maskTime);
   $('mask-difference').disabled = !ready;
   $('flicker-scan').disabled = !ready || scanBusy;
 }
@@ -276,10 +287,14 @@ function checkDifference() {
     $('difference-readout').textContent = 'Clip resolutions differ. Use matching dimensions for a pixel check.';
     return;
   }
+  if (!resultCovers(maskTime)) {
+    $('difference-readout').textContent = 'The result clip does not cover this marked time at the selected offset.';
+    return;
+  }
   if (!source.paused || !result.paused || source.seeking || result.seeking ||
       source.readyState < 2 || result.readyState < 2 ||
       Math.abs(source.currentTime - maskTime) > 0.05 ||
-      Math.abs(result.currentTime - maskTime) > 0.05) {
+      Math.abs(result.currentTime - resultTimeAt(maskTime)) > 0.05) {
     $('difference-readout').textContent = 'Pause both clips at the marked frame, then try again.';
     return;
   }
@@ -363,7 +378,8 @@ function jumpToSheetRow(index) {
 async function buildContactSheet() {
   if (sheetBusy || !clips.source || !source.videoWidth) return;
   clearSheet();
-  if (clips.result && (!result.videoWidth || result.duration < end - 0.05)) {
+  if (clips.result && (!result.videoWidth || resultTimeAt(start) < 0 ||
+      resultTimeAt(end) > result.duration + 0.05)) {
     $('sheet-readout').textContent = 'Load a result that covers the whole selected range, or remove it.';
     return;
   }
@@ -371,6 +387,7 @@ async function buildContactSheet() {
   const resultUrl = clips.result?.url;
   const rangeStart = start;
   const rangeEnd = end;
+  const offset = resultOffset;
   const canvas = $('sheet-canvas');
   const width = 320;
   const height = 180;
@@ -392,11 +409,11 @@ async function buildContactSheet() {
     if (resultUrl) edited = await scanVideo(resultUrl);
     for (let index = 0; index < 6; index++) {
       if (clips.source?.url !== originalUrl || clips.result?.url !== resultUrl ||
-          start !== rangeStart || end !== rangeEnd) return;
+          start !== rangeStart || end !== rangeEnd || resultOffset !== offset) return;
       const time = rangeStart + (rangeEnd - rangeStart) * (index + 0.5) / 6;
       sampleTimes.push(time);
       await seekScanVideo(original, time);
-      if (edited) await seekScanVideo(edited, time);
+      if (edited) await seekScanVideo(edited, time + offset);
       for (const [column, video] of [original, edited].filter(Boolean).entries()) {
         const x = column * width;
         const y = index * rowHeight;
@@ -412,7 +429,7 @@ async function buildContactSheet() {
       }
     }
     if (clips.source?.url !== originalUrl || clips.result?.url !== resultUrl ||
-        start !== rangeStart || end !== rangeEnd) return;
+        start !== rangeStart || end !== rangeEnd || resultOffset !== offset) return;
     sheetTimes = sampleTimes;
     for (const [index, time] of sheetTimes.entries()) {
       const button = document.createElement('button');
@@ -464,14 +481,14 @@ async function scanNearbyFrames() {
     $('flicker-readout').textContent = 'Clip resolutions differ. Use matching dimensions for this scan.';
     return;
   }
-  if (result.duration <= maskTime) {
-    $('flicker-readout').textContent = 'The result clip ends before the marked frame.';
+  if (!resultCovers(maskTime)) {
+    $('flicker-readout').textContent = 'The result clip does not cover the marked frame at this offset.';
     return;
   }
   const times = [-0.25, -0.125, 0, 0.125, 0.25]
     .map((offset) => maskTime + offset)
     .filter((time) => time >= start && time <= end && time >= 0 &&
-      time < source.duration - 0.02 && time < result.duration - 0.02);
+      time < source.duration - 0.02 && resultCovers(time));
   if (times.length < 2) {
     $('flicker-readout').textContent = 'The marked frame is too close to the clip or range edge for a nearby scan.';
     return;
@@ -490,7 +507,7 @@ async function scanNearbyFrames() {
     let previousFlags = null;
     for (const time of times) {
       if (revision !== scanRevision) return;
-      await Promise.all([seekScanVideo(original, time), seekScanVideo(edited, time)]);
+      await Promise.all([seekScanVideo(original, time), seekScanVideo(edited, resultTimeAt(time))]);
       const counts = measureDifference(original, edited, setup, threshold, true);
       const outside = counts.outside;
       if (!outside.total) {
@@ -662,7 +679,7 @@ function deleteMaskPoint() {
 function downloadDraft() {
   if (!source.videoWidth || !Number.isFinite(source.duration)) return;
   const draft = {
-    version: 2,
+    version: 3,
     source: { width: source.videoWidth, height: source.videoHeight, duration: source.duration },
     range: { start, end },
     mask: { time: maskTime, points: maskPoints },
@@ -671,6 +688,7 @@ function downloadDraft() {
         ? { width: result.videoWidth, height: result.videoHeight, duration: result.duration }
         : null,
       position: Math.max(start, Math.min(end, source.currentTime)),
+      result_offset: resultOffset,
       wipe: Number($('compare-wipe').value),
       threshold: Number($('difference-threshold').value)
     }
@@ -686,7 +704,7 @@ function downloadDraft() {
 
 function validDraft(draft) {
   const finite = (value) => typeof value === 'number' && Number.isFinite(value);
-  if (!draft || ![1, 2].includes(draft.version) || !draft.source || !draft.range || !draft.mask) return false;
+  if (!draft || ![1, 2, 3].includes(draft.version) || !draft.source || !draft.range || !draft.mask) return false;
   const { width, height, duration } = draft.source;
   const { start: rangeStart, end: rangeEnd } = draft.range;
   const { time, points } = draft.mask;
@@ -707,6 +725,8 @@ function validDraft(draft) {
       review.position > rangeEnd || !Number.isInteger(review.wipe) ||
       review.wipe < 0 || review.wipe > 100 || !Number.isInteger(review.threshold) ||
       review.threshold < 1 || review.threshold > 128) return false;
+  if (draft.version === 3 && (!finite(review.result_offset) ||
+      review.result_offset < -60 || review.result_offset > 60)) return false;
   if (review.result === null) return true;
   const comparison = review.result;
   return comparison && Number.isInteger(comparison.width) && comparison.width > 0 &&
@@ -736,7 +756,7 @@ async function openDraft(file) {
       setStatus('Draft dimensions or duration do not match this clip. Load the original used for that draft.');
       return;
     }
-    if (draft.version === 2 && draft.review.result &&
+    if (draft.version >= 2 && draft.review.result &&
         (!clips.result || !result.videoWidth || !Number.isFinite(result.duration) ||
          draft.review.result.width !== result.videoWidth ||
          draft.review.result.height !== result.videoHeight ||
@@ -754,14 +774,16 @@ async function openDraft(file) {
     clearSheet();
     selectedPoint = -1;
     activePointer = null;
-    if (draft.version === 2) {
+    resultOffset = draft.version === 3 ? draft.review.result_offset : 0;
+    $('result-offset').value = String(resultOffset);
+    if (draft.version >= 2) {
       $('compare-wipe').value = String(draft.review.wipe);
       $('compare-percent').textContent = draft.review.wipe + '%';
       $('difference-threshold').value = String(draft.review.threshold);
       $('difference-threshold-value').textContent = String(draft.review.threshold);
     }
     showRange();
-    seekTo(draft.version === 2 ? draft.review.position : maskTime ?? start);
+    seekTo(draft.version >= 2 ? draft.review.position : maskTime ?? start);
     scheduleComparison();
     updateMaskReadout();
     redrawMask();
@@ -776,6 +798,8 @@ function loadClip(kind, url, name, bytes, owned) {
   clearDifference();
   clearScan();
   clearSheet();
+  resultOffset = 0;
+  $('result-offset').value = '0';
   if (clips[kind]?.owned) URL.revokeObjectURL(clips[kind].url);
   clips[kind] = { url, owned };
   if (kind === 'source') {
@@ -833,7 +857,7 @@ function onMetadata(kind) {
     $('detail-result').textContent = timeLabel(video.duration);
     seekTo(source.currentTime);
     if (clips.source && video.duration + 0.05 < end) {
-      setStatus('Result is shorter than the selected range. It will hold on its last frame.');
+      setStatus('Result is shorter than the selected range. Set an offset if the clips start at different times.');
     }
   }
   updateComparison();
@@ -850,7 +874,7 @@ async function togglePlayback() {
   if (clips.result) seekTo(source.currentTime);
   try {
     await source.play();
-    if (clips.result && Number.isFinite(result.duration) && result.currentTime < result.duration - 0.02) {
+    if (clips.result && resultCovers(source.currentTime)) {
       await result.play();
     }
     $('play-toggle').textContent = 'Ⅱ';
@@ -943,8 +967,13 @@ source.addEventListener('timeupdate', () => {
   $('scrubber').value = String(Math.max(start, Math.min(end, source.currentTime)));
   $('current-time').textContent = timeLabel(source.currentTime);
   if (clips.result && Number.isFinite(result.duration)) {
-    const position = Math.min(source.currentTime, result.duration);
+    const target = resultTimeAt(source.currentTime);
+    const position = Math.max(0, Math.min(target, result.duration));
     if (Math.abs(result.currentTime - position) > 0.12) result.currentTime = position;
+    if (!source.paused && !resultCovers(source.currentTime) && !result.paused) result.pause();
+    if (!source.paused && resultCovers(source.currentTime) && result.paused && result.readyState >= 2) {
+      result.play().catch(() => setStatus('Result playback could not start at the selected offset.'));
+    }
   }
   scheduleComparison();
 });
@@ -952,6 +981,30 @@ source.addEventListener('timeupdate', () => {
 $('compare-wipe').addEventListener('input', () => {
   $('compare-percent').textContent = $('compare-wipe').value + '%';
   scheduleComparison();
+});
+
+function applyResultOffset(event) {
+  if (event.target.value === '') return;
+  const value = Number(event.target.value);
+  if (!Number.isFinite(value) || value < -60 || value > 60) {
+    setStatus('Choose a result offset between -60 and 60 seconds.');
+    return;
+  }
+  if (value === resultOffset) return;
+  resultOffset = value;
+  pauseClips();
+  clearDifference();
+  clearScan();
+  clearSheet();
+  seekTo(source.currentTime);
+  updateDifferenceAvailability();
+  setStatus(`Result time is original time ${value < 0 ? 'minus' : 'plus'} ${Math.abs(value).toFixed(2)} seconds.`);
+}
+
+$('result-offset').addEventListener('input', applyResultOffset);
+$('result-offset').addEventListener('change', (event) => {
+  applyResultOffset(event);
+  event.target.value = String(resultOffset);
 });
 
 source.addEventListener('ended', pauseClips);
