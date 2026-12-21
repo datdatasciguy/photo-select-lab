@@ -96,25 +96,42 @@ article div{{padding:12px;overflow-wrap:anywhere}}article p{{font-size:13px;marg
 .toolbar,.choices{{display:flex;gap:8px;flex-wrap:wrap;align-items:center}}.toolbar{{margin:20px 0}}
 button,.load{{font:inherit;border:1px solid #69818c;border-radius:6px;padding:7px 12px;background:white;cursor:pointer}}
 .load input{{display:none}}.choices button[aria-pressed=true]{{background:#195e70;color:white}}
+[hidden]{{display:none!important}}
 </style><h1>Local ranking review</h1>
 <p>{intro} Keep the original report and photos local.</p>
 <p>{model_note}</p>
 <p>Choose Keep, Reject, or Unsure and save labels before closing this page. Review independent held-out images before judging ranking quality.</p>
 <div class="toolbar"><button type="button" id="save">Save labels JSON</button>
 <label class="load">Load labels JSON<input id="load" type="file" accept=".json,application/json"></label>
+<label>Show <select id="label-filter"><option value="all">All</option><option value="unlabeled">Unlabeled</option><option value="keep">Keep</option><option value="reject">Reject</option><option value="unsure">Unsure</option></select></label>
 <span id="status" role="status" aria-live="polite">No labels yet</span></div>
 {''.join(sections)}<script>
 const cards = [...document.querySelectorAll('.review-card')];
 const status = document.querySelector('#status');
 const choices = new Set(['keep', 'reject', 'unsure']);
+const filter = document.querySelector('#label-filter');
+function updateView() {{
+  const selected = filter.value;
+  for (const card of cards) {{
+    card.hidden = selected !== 'all' && (card.dataset.choice || 'unlabeled') !== selected;
+  }}
+  for (const section of document.querySelectorAll('section')) {{
+    section.hidden = !section.querySelector('.review-card:not([hidden])');
+  }}
+  const visible = cards.filter(card => !card.hidden).length;
+  const labeled = cards.filter(card => card.dataset.choice).length;
+  status.textContent = `${{labeled}} of ${{cards.length}} labeled · ${{visible}} shown`;
+}}
 function setChoice(card, choice, reviewedAt) {{
   card.dataset.choice = choice;
   card.dataset.reviewedAt = reviewedAt;
   for (const button of card.querySelectorAll('[data-choice]')) {{
     button.setAttribute('aria-pressed', String(button.dataset.choice === choice));
   }}
-  status.textContent = `${{cards.filter(item => item.dataset.choice).length}} of ${{cards.length}} labeled`;
+  updateView();
 }}
+filter.addEventListener('change', updateView);
+updateView();
 document.addEventListener('click', event => {{
   const button = event.target.closest('.choices button');
   if (button) setChoice(button.closest('.review-card'), button.dataset.choice, new Date().toISOString());

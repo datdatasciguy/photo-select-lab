@@ -15,7 +15,7 @@ def write_csv(path, rows, fields):
 def write_thumbnail(source, destination):
     image = open_rgb(source)
     image.thumbnail((480, 320))
-    # Remove metadata from the preview
+    # Strip metadata before saving thumbnails of local photos
     image.info.clear()
     image.save(destination, quality=85)
 
@@ -66,18 +66,34 @@ section{margin:30px 0}.intro{max-width:800px}
 .toolbar button,.file-button,.choices button{font:inherit;padding:6px 10px;border:1px solid #89969d;border-radius:5px;background:white;cursor:pointer}
 .file-button input{display:none}.choices{display:flex;gap:6px;flex-wrap:wrap}
 .choices button[aria-pressed="true"]{background:#234e61;color:white;border-color:#234e61}
+[hidden]{display:none!important}
 </style></head><body><main><h1>Photo review</h1>
 <p class="intro">Similar images, grouped for comparison. """ + intro + """ No originals are changed.
 Choose Keep, Reject, or Unsure, then save labels before closing this page. The
 JSON stays on your computer; load it here to continue reviewing later.</p>
 <div class="toolbar"><button type="button" id="save-labels">Save labels JSON</button>
 <label class="file-button">Load labels JSON<input id="load-labels" type="file" accept=".json,application/json"></label>
+<label>Show <select id="label-filter"><option value="all">All</option><option value="unlabeled">Unlabeled</option><option value="keep">Keep</option><option value="reject">Reject</option><option value="unsure">Unsure</option></select></label>
 <span id="review-status" role="status" aria-live="polite">No labels yet</span></div>"""
     page += f'<p>{image_count} images · {len(grouped)} groups</p>' + error_note
     page += "".join(sections) + """</main><script>
 const cards = [...document.querySelectorAll('.review-card')];
 const status = document.querySelector('#review-status');
 const choices = new Set(['keep', 'reject', 'unsure']);
+const filter = document.querySelector('#label-filter');
+
+function updateView() {
+  const selected = filter.value;
+  for (const card of cards) {
+    card.hidden = selected !== 'all' && (card.dataset.choice || 'unlabeled') !== selected;
+  }
+  for (const section of document.querySelectorAll('section')) {
+    section.hidden = !section.querySelector('.review-card:not([hidden])');
+  }
+  const visible = cards.filter(card => !card.hidden).length;
+  const labeled = cards.filter(card => card.dataset.choice).length;
+  status.textContent = `${labeled} of ${cards.length} labeled · ${visible} shown`;
+}
 
 function setChoice(card, choice, reviewedAt) {
   card.dataset.choice = choice;
@@ -85,8 +101,11 @@ function setChoice(card, choice, reviewedAt) {
   for (const button of card.querySelectorAll('[data-choice]')) {
     button.setAttribute('aria-pressed', String(button.dataset.choice === choice));
   }
-  status.textContent = `${cards.filter(item => item.dataset.choice).length} of ${cards.length} labeled`;
+  updateView();
 }
+
+filter.addEventListener('change', updateView);
+updateView();
 
 document.addEventListener('click', event => {
   const button = event.target.closest('.choices button');
@@ -121,7 +140,9 @@ document.querySelector('#load-labels').addEventListener('change', async event =>
     const seen = new Set();
     for (const row of payload.rows) {
       const key = row.file + ':' + row.sha256;
-      if (!current.has(key) || seen.has(key) || typeof row.label !== 'string' ||
+      const card = current.get(key);
+      if (!card || seen.has(key) || row.group !== Number(card.dataset.group) ||
+          row.rank !== Number(card.dataset.rank) || typeof row.label !== 'string' ||
           (row.label !== '' && !choices.has(row.label)) ||
           typeof row.reviewed_at !== 'string') throw new Error('Labels do not match this report');
       seen.add(key);

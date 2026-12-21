@@ -17,8 +17,9 @@ python review.py examples/demo --output outputs/demo
 
 Open `outputs/demo/index.html`. You'll get thumbnails, groups, and a CSV with
 the image stats. Choose Keep, Reject, or Unsure on each card and save a versioned
-JSON label table when you're done. Load that file to continue later; labels only
-apply when every filename and file digest matches the report. Nothing is sent
+JSON label table when you're done. Filter the page by choice to find photos you
+still need to review. Load the saved file to continue later; labels only apply
+when every filename, digest, group, and rank matches the report. Nothing is sent
 to a server. The demo images are just generated shapes and colors.
 
 To collect initial labels without showing the sharpness order, run
@@ -163,7 +164,7 @@ python rank_report.py outputs/demo outputs/demo-ranker.json
 Open `outputs/demo/ranker-review.html`. Each card shows its learned score and
 model position beside its original sharpness-based rank. The page stays with
 the report's local thumbnails and does not change the source photos. You can
-save and reload Keep/Reject/Unsure labels in the same JSON format as the
+filter, save, and reload Keep/Reject/Unsure labels in the same JSON format as the
 original report, including the original rank. Keep that file local. Reviewing
 in model order can influence choices, so judge ranking on independent held-out
 reviews. A model trained on demo choices is only a workflow check; its score
