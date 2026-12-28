@@ -217,7 +217,7 @@ function clearDifference() {
 
 function clearScan() {
   scanRevision++;
-  $('flicker-readout').textContent = 'Scan nearby frames to compare outside-mask changes.';
+  $('flicker-readout').textContent = 'Scan nearby frames or the selected range to compare outside-mask changes.';
   $('flicker-samples').replaceChildren();
 }
 
@@ -227,6 +227,7 @@ function updateDifferenceAvailability() {
     source.readyState >= 2 && result.readyState >= 2 && resultCovers(maskTime);
   $('mask-difference').disabled = !ready;
   $('flicker-scan').disabled = !ready || scanBusy;
+  $('range-scan').disabled = !ready || scanBusy;
 }
 
 function differenceSetup() {
@@ -474,23 +475,31 @@ function downloadContactSheet() {
   }, 'image/png');
 }
 
-async function scanNearbyFrames() {
+async function scanDifferenceFrames(mode) {
   if (scanBusy || !maskPoints.some((point) => point.kind === 'include') || !clips.result) return;
   clearScan();
   if (source.videoWidth !== result.videoWidth || source.videoHeight !== result.videoHeight) {
     $('flicker-readout').textContent = 'Clip resolutions differ. Use matching dimensions for this scan.';
     return;
   }
+  if (mode === 'range' && (resultTimeAt(start) < 0 ||
+      resultTimeAt(end) > result.duration + 0.05)) {
+    $('flicker-readout').textContent = 'Load a result that covers the whole selected range at this offset.';
+    return;
+  }
   if (!resultCovers(maskTime)) {
     $('flicker-readout').textContent = 'The result clip does not cover the marked frame at this offset.';
     return;
   }
-  const times = [-0.25, -0.125, 0, 0.125, 0.25]
-    .map((offset) => maskTime + offset)
+  const times = (mode === 'range'
+    ? Array.from({ length: 9 }, (_, index) => start + (end - start) * (index + 0.5) / 9)
+    : [-0.25, -0.125, 0, 0.125, 0.25].map((offset) => maskTime + offset))
     .filter((time) => time >= start && time <= end && time >= 0 &&
       time < source.duration - 0.02 && resultCovers(time));
   if (times.length < 2) {
-    $('flicker-readout').textContent = 'The marked frame is too close to the clip or range edge for a nearby scan.';
+    $('flicker-readout').textContent = mode === 'range'
+      ? 'The selected range is too short or is not covered by both clips.'
+      : 'The marked frame is too close to the clip or range edge for a nearby scan.';
     return;
   }
   const revision = scanRevision;
@@ -508,14 +517,15 @@ async function scanNearbyFrames() {
     for (const time of times) {
       if (revision !== scanRevision) return;
       await Promise.all([seekScanVideo(original, time), seekScanVideo(edited, resultTimeAt(time))]);
-      const counts = measureDifference(original, edited, setup, threshold, true);
+      if (revision !== scanRevision) return;
+      const counts = measureDifference(original, edited, setup, threshold, mode === 'nearby');
       const outside = counts.outside;
       if (!outside.total) {
         $('flicker-readout').textContent = 'The mask covers the frame, leaving no outside pixels to scan.';
         return;
       }
       let turnover = null;
-      if (previousFlags) {
+      if (mode === 'nearby' && previousFlags) {
         let flipped = 0;
         for (let index = 0; index < counts.outsideFlags.length; index++) {
           if (counts.outsideFlags[index] !== previousFlags[index]) flipped++;
@@ -528,13 +538,23 @@ async function scanNearbyFrames() {
     if (revision !== scanRevision) return;
     const rates = samples.map((sample) => sample.percent);
     const spread = Math.max(...rates) - Math.min(...rates);
-    const maxTurnover = Math.max(...samples.slice(1).map((sample) => sample.turnover));
-    $('flicker-readout').textContent =
-      `${samples.length} frames near ${timeLabel(maskTime)}: outside-mask changed pixels ranged ` +
-      `${Math.min(...rates).toFixed(1)}–${Math.max(...rates).toFixed(1)}% ` +
-      `(${spread.toFixed(1)} percentage points). Up to ${maxTurnover.toFixed(1)}% of outside pixels ` +
-      `switched changed/unchanged between adjacent samples. Fixed mask, ${setup.width} × ${setup.height} sample, ` +
-      `RGB threshold ${threshold}. Motion can also change these rates; inspect the frames before calling it flicker.`;
+    if (mode === 'range') {
+      const worst = samples.reduce((left, right) => right.percent > left.percent ? right : left);
+      $('flicker-readout').textContent =
+        `${samples.length} spaced samples across ${timeLabel(start)}–${timeLabel(end)}: ` +
+        `outside-mask changed pixels ranged ${Math.min(...rates).toFixed(1)}–${worst.percent.toFixed(1)}% ` +
+        `(${spread.toFixed(1)} percentage points). Highest sampled rate at ${timeLabel(worst.time)}. ` +
+        `Fixed mask, ${setup.width} × ${setup.height} pixels, RGB threshold ${threshold}. ` +
+        `Unsampled moments may differ; motion can change these rates.`;
+    } else {
+      const maxTurnover = Math.max(...samples.slice(1).map((sample) => sample.turnover));
+      $('flicker-readout').textContent =
+        `${samples.length} frames near ${timeLabel(maskTime)}: outside-mask changed pixels ranged ` +
+        `${Math.min(...rates).toFixed(1)}–${Math.max(...rates).toFixed(1)}% ` +
+        `(${spread.toFixed(1)} percentage points). Up to ${maxTurnover.toFixed(1)}% of outside pixels ` +
+        `switched changed/unchanged between adjacent samples. Fixed mask, ${setup.width} × ${setup.height} sample, ` +
+        `RGB threshold ${threshold}. Motion can also change these rates; inspect the frames before calling it flicker.`;
+    }
     for (const sample of samples) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -1039,7 +1059,8 @@ $('difference-threshold').addEventListener('input', () => {
   clearScan();
 });
 $('mask-difference').addEventListener('click', checkDifference);
-$('flicker-scan').addEventListener('click', scanNearbyFrames);
+$('flicker-scan').addEventListener('click', () => scanDifferenceFrames('nearby'));
+$('range-scan').addEventListener('click', () => scanDifferenceFrames('range'));
 $('build-sheet').addEventListener('click', buildContactSheet);
 $('download-sheet').addEventListener('click', downloadContactSheet);
 $('sheet-canvas').addEventListener('click', (event) => {

@@ -246,8 +246,10 @@ quarter second of the mark. It shows the outside-mask change rate at each frame,
 how much that rate varies, and the largest shift in which pixels count as changed.
 Click a sample to inspect it in the wipe view. The mask stays fixed, so subject
 motion can affect these numbers too; they flag frames to review, not proven
-flicker. No model runs in this version; saved jobs and optional render engines
-are next steps.
+flicker. **Scan selected range** checks nine spaced moments and points to the
+highest sampled outside-mask change rate. It does not inspect every frame or
+track a moving subject. No model runs in this version; saved jobs and optional
+render engines are next steps.
 
 ## Things I'd like to add
 
